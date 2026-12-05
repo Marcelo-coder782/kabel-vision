@@ -136,6 +136,54 @@ const KV = (() => {
     [ma, mb, K, da, db].forEach(x => x.delete()); if (rs) rs.delete(); if (sa < 30 || sb < 30) return 0; return Math.min(i1 / sa, i2 / sb);
   }
 
+
+  /* ---------- OCR (Tesseract, no aparelho) ---------- */
+  const lev = (a, b) => { const m = a.length, n = b.length, d = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= n; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] !== b[j - 1] ? 1 : 0)); p = t } } return d[n] };
+  const fold = t => t.replace(/O/g, "0").replace(/I/g, "1").replace(/L/g, "1").replace(/S/g, "5").replace(/B/g, "8").replace(/Z/g, "2");
+  const f1 = t => t.replace(/O/g, "0").replace(/I/g, "1").replace(/L/g, "1");
+  const same = (e, g) => !!e && (g.includes(e) || f1(g).includes(f1(e)));
+  let tw = null, twP = null;
+  function ocrInit() {
+    if (tw) return Promise.resolve(tw); if (twP) return twP;
+    twP = new Promise((ok, no) => {
+      const s = document.createElement("script"); s.src = "vendor/tess/tesseract.min.js"; s.onerror = () => no(new Error("OCR não carregou")); s.onload = async () => {
+        try { const w = await Tesseract.createWorker("eng", 1, { workerPath: "vendor/tess/worker.min.js", corePath: "vendor/tess/", langPath: "vendor/tess/", workerBlobURL: false, gzip: true });
+          await w.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-./ ", preserve_interword_spaces: "1" }); tw = w; ok(w) } catch (e) { twP = null; no(e) } };
+      document.head.appendChild(s);
+    }); return twP;
+  }
+  async function recog(m, psm) {
+    const w = await ocrInit(), b = new cv.Mat(); cv.copyMakeBorder(m, b, 16, 16, 16, 16, cv.BORDER_REPLICATE); const c = document.createElement("canvas"); cv.imshow(c, b); b.delete();
+    await w.setParameters({ tessedit_pageseg_mode: String(psm) }); const r = await w.recognize(c); return { t: (r.data.text || "").replace(/\s+/g, " ").trim(), c: r.data.confidence || 0 };
+  }
+  function rotM(m, a) { if (!a) return m.clone(); const o = new cv.Mat(); cv.rotate(m, o, a === 90 ? cv.ROTATE_90_CLOCKWISE : a === 180 ? cv.ROTATE_180 : cv.ROTATE_90_COUNTERCLOCKWISE); return o }
+  function prepV(m, v) {
+    if (v === 0) return m.clone(); const g = gray(m), cl = new cv.CLAHE(3.0, new cv.Size(4, 4)), c = new cv.Mat(); cl.apply(g, c); cl.delete(); g.delete();
+    if (v === 2) cv.bitwise_not(c, c); const o = new cv.Mat(); cv.cvtColor(c, o, cv.COLOR_GRAY2RGB); c.delete(); return o;
+  }
+  /** lê a ROI retificada. esperado=null → leitura livre. Devolve {txt, conf, ang} */
+  async function readText(patch, rots, expected, variants, alts, lines) {
+    const h = patch.rows, w = patch.cols, k = Math.min(Math.max(1, 80 / h), 960 / w); let base = patch.clone();
+    if (Math.abs(k - 1) > .05) { const t = new cv.Mat(); cv.resize(base, t, new cv.Size(Math.round(w * k), Math.round(h * k)), 0, 0, cv.INTER_CUBIC); base.delete(); base = t }
+    const e = expected ? nz(expected) : null, AC = [e, ...(alts || []).map(nz)].filter(Boolean), psm = (lines || 1) > 1 ? 6 : 7; let best = { t: "", c: 0, a: rots[0], d: 99 };
+    try {
+      if (e === null) {
+        const cand = []; for (const a of rots) { const im = rotM(base, a); const r = await recog(im, psm); im.delete(); cand.push({ ...r, a }) }
+        cand.sort((x, y) => y.c - x.c); let b = cand[0];
+        if (b.c < 90) { const im = rotM(base, b.a); for (let v = 1; v < variants; v++) { const pv = prepV(im, v), r = await recog(pv, psm); pv.delete(); if (r.c > b.c) b = { ...r, a: b.a } } im.delete() }
+        return { txt: b.t, conf: b.c, ang: b.a };
+      }
+      const seq = []; for (let v = 0; v < variants; v++) seq.push([rots[0], v]); for (const a of rots.slice(1)) seq.push([a, 0]);
+      for (let n = 0; n < seq.length; n++) {
+        const [a, v] = seq[n], im = rotM(base, a), pv = prepV(im, v); im.delete(); const r = await recog(pv, psm); pv.delete();
+        if (r.t) { const g = nz(r.t), d = AC.some(x => same(x, g)) ? 0 : Math.min(...AC.map(x => lev(x, g)));
+          if (d === 0) return { txt: r.t, conf: r.c, ang: a }; if (d < best.d || (d === best.d && r.c > best.c)) best = { t: r.t, c: r.c, a, d }; if (d <= 1 && r.c >= 85) break }
+        if (n === variants - 1 && best.c >= 60) break;
+      }
+      return { txt: best.t, conf: best.c, ang: best.a };
+    } finally { base.delete() }
+  }
+
   /* ---------- mensagens ---------- */
   function msg(R, ctx) {
     const c = R.cause || "", m = R.m || {}, n = R.n, p = x => Math.round(100 * x) + "%"; let t = "Conforme à referência", a = "", v = "";
@@ -150,17 +198,19 @@ const KV = (() => {
     else if (c === "txi") { t = `Texto/caractere diferente da referência: coincidência da tinta = ${p(m.ov)} (mínimo ${p(ctx.accept)})`; a = "Conferir o texto, os dígitos e o sentido da peça"; v = `${n}: texto diferente da referência. Conferir os caracteres.` }
     else if (c === "fus_cor") { t = `Cor do fusível incompatível com a amperagem ${m.exp} A: esperado ${m.cor_exp}, encontrado ${m.cn[1]}`; a = "Trocar pelo fusível da amperagem correta"; v = `${n}: fusível com cor incompatível. Esperado ${m.cor_exp}, encontrado ${m.cn[1]}. Trocar pelo fusível correto.` }
     else if (c === "dif") { t = `Divergência em relação à referência fora das regiões definidas: ΔE médio = ${f2(m.sev, 1)} · área ${f2(100 * m.area, 1)}% da peça`; a = "Conferir a região destacada: componente trocado, ausente ou fora de posição"; v = "Diferença encontrada na região destacada. Conferir o componente." }
+    else if (c === "ocr_div") { t = `Divergência de texto (OCR): esperado “${m.tx.exp}”, lido “${m.tx.lido}” · distância = ${m.tx.d} · confiança ${m.tx.conf}%`; a = "Conferir se a etiqueta ou identificação corresponde ao especificado"; v = `${n}: texto diferente. Esperado ${m.tx.exp}, lido ${m.tx.lido}.` }
+    else if (c === "ocr_inc") { t = `Leitura inconclusiva: esperado “${m.tx.exp}”, lido “${m.tx.lido}” · distância = ${m.tx.d} · confiança ${m.tx.conf}%`; a = "Aproximar, estabilizar e repetir; persistindo, conferir visualmente"; v = `${n}: leitura do texto inconclusiva. Aproxime a câmera e repita.` }
+    else if (c === "ocr_ileg") { t = `Texto ilegível: confiança ${m.tx.conf}% · lido “${m.tx.lido || "—"}” · possível desfoque, reflexo ou pouca luz`; a = "Melhorar iluminação e foco, evitar reflexo e enquadrar a etiqueta"; v = `${n}: texto ilegível. Melhore a iluminação, evite reflexo e enquadre a etiqueta.` }
     else if (c === "ocr_na" || c === "ocr_skip") { t = "Leitura de texto por OCR indisponível neste aparelho (item não avaliável: nunca aprova na dúvida)"; a = "Conferir o texto visualmente ou usar o tipo 'Texto fixo por imagem'"; v = `${n}: leitura de texto indisponível. Conferir visualmente.` }
     return { t, a, v };
   }
 
   /* ---------- análise ---------- */
-  function roi(img, ref, H, rec, i, gl, accept, out, W_, H_, tw_, th_) {
+  async function roi(img, ref, H, rec, i, gl, accept, out, W_, H_, tw_, th_, opts) {
     const o = rec.rois[i], tp = o.tp || "vis", x0 = o.x * W_, y0 = o.y * H_, w = o.w * W_, h = o.h * H_, M = [];
     const R = { i, n: o.n, tp, s: "na", idx: null, cause: "", chk: {}, m: {}, quad: null };
     if (gl) { R.cause = gl; return R }
-    if (tp === "ocr") { R.cause = "ocr_na"; R.s = "na"; return R }
-    const txt = tp === "txi" || tp === "fus", k = txt ? Math.min(3, Math.max(1, 110 / h)) : Math.min(1, 160 / Math.max(w, h)), mf = .12;
+    const txt = tp === "txi" || tp === "fus" || tp === "ocr", k = txt ? Math.min(3, Math.max(1, 110 / h)) : Math.min(1, 160 / Math.max(w, h)), mf = .12;
     const P = rect(img, H, x0, y0, w, h, k, mf); M.push(P.m); const pat = P.m, pw = P.pw, ph = P.ph;
     let ins = 0; for (let a = 0; a < 12; a++) for (let b = 0; b < 12; b++) { const q = apply(P.M, (a + .5) / 12 * pw, (b + .5) / 12 * ph); if (q[0] >= 0 && q[1] >= 0 && q[0] < tw_ && q[1] < th_) ins++ }
     const cov = ins / 144; R.m.cov = cov;
@@ -187,6 +237,18 @@ const KV = (() => {
         if (dNO < dOK) s = "no"; else if (s === "ok" && dNO < dOK * 1.5) s = "na";
         if (lost && (colBad || s === "no")) { s = "no"; c = "abs" } else if (colBad) { s = "no"; c = "cor" } else if (s === "no") c = dNO < dOK ? "nok" : "dm"; else if (s === "na") c = "ink";
         R.s = s; R.cause = c; R.idx = Math.min(idx, R.chk.cor);
+      } else if (tp === "ocr") {
+        const exp = o.tx || "", rots = opts.live ? [o.rot || 0] : [...new Set([o.rot || 0, 0, 90, 180, 270])];
+        if (opts.noOcr || (opts.live && Object.values(out).some(z => z.s === "no"))) { R.cause = "ocr_skip"; R.s = "na"; return R }
+        let rr; try { rr = await readText(ali, rots, exp, opts.live ? 2 : 3, o.alt, o.lines) } catch (e) { R.cause = "ocr_na"; R.s = "na"; return R }
+        const e = nz(exp), g = nz(rr.txt), AC = [e, ...(o.alt || []).map(nz)].filter(Boolean), d = AC.some(x => same(x, g)) ? 0 : (Math.min(...AC.map(x => lev(x, g)), g.length)), idx = Math.max(0, 1 - d / Math.max(1, e.length)), conf = Math.round(rr.conf);
+        R.m.tx = { exp, lido: g, d, conf, a: rr.ang }; R.chk.txt = idx; R.idx = idx; const tol = +o.tol || 0; let ov = null; try { ov = overlap(ali, tpl); R.m.ov = ov } catch (e2) { }
+        if (d === 0 && ov !== null && ov < .45 && conf < 90) { R.s = "na"; R.cause = "ocr_inc"; R.idx = Math.min(idx, .6) }
+        else if (d === 0) { R.s = "ok"; R.idx = 1 }
+        else if (tol && d <= tol && conf >= 80) { R.s = "ok"; R.idx = Math.max(idx, .75); R.m.tx.tol = true }
+        else if (conf < 55) { R.s = "na"; R.cause = "ocr_ileg" }
+        else if (d <= 1 || fold(g).includes(fold(e))) { R.s = "na"; R.cause = "ocr_inc" }
+        else { R.s = "no"; R.cause = "ocr_div" }
       } else {
         const ov = overlap(ali, tpl); R.m.ov = ov; const idx = clamp((ov - .55) / .40); R.chk.txt = idx; let s, c;
         if (idx >= accept) { s = "ok"; c = "" } else if (idx < accept - .12) { s = "no"; c = "txi" } else { s = "na"; c = "ink" }
@@ -231,20 +293,37 @@ const KV = (() => {
     } finally { keep.forEach(x => { try { x.delete() } catch (e) { } }) }
   }
 
+
+  /* ajuste automático de luz: compara a imagem de teste com a referência (mesma região da peça) e corrige ganho por canal */
+  function gainNorm(img, ref, H) {
+    const S_ = Math.min(1, 320 / Math.max(ref.W, ref.H)), rw = Math.round(ref.W * S_), rh = Math.round(ref.H * S_), Mx = mul(H, [1 / S_, 0, 0, 0, 1 / S_, 0, 0, 0, 1]), Mm = cv.matFromArray(3, 3, cv.CV_64F, Mx);
+    const wt = new cv.Mat(), rf = new cv.Mat(), ones = new cv.Mat(img.rows, img.cols, cv.CV_8UC1, new cv.Scalar(255)), vd = new cv.Mat();
+    try {
+      cv.warpPerspective(img, wt, Mm, new cv.Size(rw, rh), cv.INTER_AREA | cv.WARP_INVERSE_MAP, cv.BORDER_CONSTANT, new cv.Scalar(0, 0, 0, 255)); cv.warpPerspective(ones, vd, Mm, new cv.Size(rw, rh), cv.INTER_NEAREST | cv.WARP_INVERSE_MAP, cv.BORDER_CONSTANT, new cv.Scalar(0));
+      cv.resize(ref.img, rf, new cv.Size(rw, rh), 0, 0, cv.INTER_AREA); const A = rf.data, B = wt.data, V = vd.data, g = [1, 1, 1];
+      for (let c = 0; c < 3; c++) { const x = [], y = []; for (let i = 0; i < rw * rh; i += 2) if (V[i]) { x.push(A[i * 3 + c]); y.push(B[i * 3 + c]) } if (x.length < 400) return { img: null, g }; x.sort((a, b) => a - b); y.sort((a, b) => a - b); const mx = x[x.length >> 1], my = y[y.length >> 1]; g[c] = clamp(mx / Math.max(8, my), .55, 1.8) }
+      if (Math.max(...g) - Math.min(...g) < .01 && Math.abs(g[0] - 1) < .02) return { img: null, g };
+      const ch = new cv.MatVector(); cv.split(img, ch); for (let c = 0; c < 3; c++) { const m = ch.get(c); m.convertTo(m, -1, g[c], 0); m.delete() } const out = new cv.Mat(); cv.merge(ch, out); ch.delete(); return { img: out, g };
+    } finally { [Mm, wt, rf, ones, vd].forEach(x => x.delete()) }
+  }
+
   async function analyze(canvas, rec, key, opts = {}) {
     await load(); const t0 = performance.now(), ref = refs[key]; if (!ref) { const e = new Error("referência ausente"); e.need = true; throw e }
-    const accept = clamp((rec.accept || 70) / 100, .3, .98), img = fromCanvas(canvas), tw_ = img.cols, th_ = img.rows;
+    const accept = clamp((rec.accept || 70) / 100, .3, .98), img0 = fromCanvas(canvas), tw_ = img0.cols, th_ = img0.rows; let img = img0, gn = null;
     try {
-      const A = align(ref, img), minInl = 14, bl = A.sh / (ref.sh || 1), gl = (!A.H || A.inl < minInl) ? "nl" : (bl < .4 ? "bl" : ""), ctx = { inl: A.inl, min_inl: minInl, bl, accept };
+      const A = align(ref, img0);
+      if (A.H && rec.luz !== 0 && A.inl >= 14) { try { gn = gainNorm(img0, ref, A.H); if (gn.img) img = gn.img } catch (e) { console.warn(e) } }
+      let shv = A.sh; if (img !== img0) { const gg = gray(img); shv = sharp(gg); gg.delete() }
+      const minInl = 14, bl = shv / (ref.sh || 1), gl = (!A.H || A.inl < minInl) ? "nl" : (bl < .4 ? "bl" : ""), ctx = { inl: A.inl, min_inl: minInl, bl, accept };
       const order = [...rec.rois.keys()].filter(i => rec.rois[i].tp !== "ocr").concat([...rec.rois.keys()].filter(i => rec.rois[i].tp === "ocr")), out = {};
-      for (const i of order) out[i] = roi(img, ref, A.H, rec, i, gl, accept, out, ref.W, ref.H, tw_, th_);
+      for (const i of order) out[i] = await roi(img, ref, A.H, rec, i, gl, accept, out, ref.W, ref.H, tw_, th_, opts);
       let res = rec.rois.map((_, i) => out[i]);
       if (rec.scan && !gl && A.H) { try { res = res.concat(diffScan(img, ref, A.H, rec.rois.length, ref.W, ref.H, tw_, th_, clamp(+rec.scan_de || 12, 8, 30))) } catch (e) { console.warn(e) } }
       res.forEach(r => r.msg = msg(r, ctx));
       const ev = res.filter(r => r.idx !== null && r.idx !== undefined).map(r => r.idx);
       let f = res.some(r => r.s === "no") ? "no" : res.some(r => r.s === "na") ? "na" : "ok"; if (gl) f = "na";
-      return { id: Math.random().toString(36).slice(2, 10), f, gl, q: (gl || !ev.length) ? null : Math.round(100 * Math.min(...ev)), bl: Math.round(bl * 1e3) / 1e3, align: { inliers: A.inl, matches: A.ng, ok: !!(A.H && A.inl >= minInl) }, ms: Math.round(performance.now() - t0), accept: Math.round(accept * 100), res };
-    } finally { img.delete() }
+      return { id: Math.random().toString(36).slice(2, 10), f, gl, q: (gl || !ev.length) ? null : Math.round(100 * Math.min(...ev)), bl: Math.round(bl * 1e3) / 1e3, align: { inliers: A.inl, matches: A.ng, ok: !!(A.H && A.inl >= minInl) }, ms: Math.round(performance.now() - t0), accept: Math.round(accept * 100), luz: gn ? gn.g.map(x => Math.round(x * 100) / 100) : null, res };
+    } finally { img0.delete(); if (img !== img0) img.delete() }
   }
 
   async function roiFeat(key, o) {
@@ -255,7 +334,12 @@ const KV = (() => {
   /* ---------- leitura da referência: cor (e amperagem do fusível pela cor) ---------- */
   async function readRef(key, o) {
     await load(); const ref = refs[key], W = ref.W, H = ref.H, w = o.w * W, h = o.h * H, k = Math.max(1, 120 / h), P = rect(ref.img, null, o.x * W, o.y * H, w, h, k, 0);
-    try { const s = stats(P.m), bc = bodyColor(P.m), cn = cname(bc); return { text: COR_FUSE[cn] || "", conf: COR_FUSE[cn] ? 70 : 0, rot: 0, cor: cn, rgb: s.rgb.map(Math.round) } } finally { P.m.delete() }
+    try {
+      const s = stats(P.m), bc = bodyColor(P.m), cn = cname(bc); let txt = "", conf = 0, rot = 0;
+      try { let r = await readText(P.m, [0, 90, 270, 180], null, 1, [], o.lines); if (r.conf < 85) { const r2 = await readText(P.m, [r.ang], null, 3, [], o.lines); if (r2.conf > r.conf) r = r2 } txt = r.txt; conf = Math.round(r.conf); rot = r.ang } catch (e) { }
+      if (o.tp === "fus" && !/\d/.test(txt) && COR_FUSE[cn]) { txt = COR_FUSE[cn]; conf = 60 }
+      return { text: txt.trim(), conf, rot, cor: cn, rgb: s.rgb.map(Math.round) };
+    } finally { P.m.delete() }
   }
 
   /* ---------- regiões automáticas: fusíveis de lâmina pela cor ISO ---------- */
@@ -281,5 +365,5 @@ const KV = (() => {
     } finally { keep.forEach(x => x.delete()); sp.delete() }
     return { rois: out.sort((a, b) => a.y - b.y || a.x - b.x).slice(0, 40) };
   }
-  return { load, putRef, analyze, roiFeat, readRef, autoFuses, has: k => !!refs[k] };
+  return { load, ocrInit, putRef, analyze, roiFeat, readRef, autoFuses, has: k => !!refs[k] };
 })();
