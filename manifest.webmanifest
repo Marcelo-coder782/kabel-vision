@@ -1,1 +1,25 @@
-{"name":"Kabel Vision","short_name":"Kabel Vision","description":"Inspeção por imagem e poka-yoke","start_url":"./","scope":"./","display":"standalone","orientation":"any","lang":"pt-BR","background_color":"#3a3a3a","theme_color":"#3a3a3a","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+{
+ "name": "Kabel Vision",
+ "short_name": "Kabel Vision",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#3a3a3a",
+ "theme_color": "#3a3a3a",
+ "lang": "pt-BR",
+ "icons": [
+  {
+   "src": "icons/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any maskable"
+  },
+  {
+   "src": "icons/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}

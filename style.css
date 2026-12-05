@@ -59,3 +59,4 @@ table{width:100%;border-collapse:collapse;font-size:.8rem;margin:6px 0}td,th{bor
 #ob>*{flex:1}#ob .b{margin:0}#ob .g{color:#fff;border-color:#777;flex:0 0 auto;width:auto;padding:.8em 1em}
 button.chip{background:transparent;color:inherit;cursor:pointer}
 @media (orientation:landscape) and (min-width:700px){#rfw{width:22%}#oi{left:auto;width:46%;right:0;max-height:60vh}}
+.rs.no{animation:nokblink .8s infinite}@keyframes nokblink{0%,100%{background:var(--no)}50%{background:#7a0f08}}

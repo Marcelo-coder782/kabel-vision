@@ -2,16 +2,17 @@
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark"><meta name="theme-color" content="#3a3a3a">
-<title>Kabel Vision Station</title><link rel="stylesheet" href="style.css"></head><body>
+<title>Kabel Vision Station</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"></head><body>
 <header><b>KABEL</b> Vision <span>estação de inspeção</span><button class="g" onclick="document.documentElement.classList.toggle('big')" title="Texto grande">Aa</button></header>
 <main>
-<nav><button data-v="insp" onclick="go('insp')">Inspecionar</button><button data-v="rec" onclick="go('rec')">Receitas</button><button data-v="log" onclick="go('log')">Relatório</button><button data-v="cfg" onclick="go('cfg')">Config</button></nav>
+<nav><button data-v="insp" onclick="go('insp')">Inspecionar</button><button data-v="rec" onclick="go('rec')">Receitas</button><button data-v="log" onclick="go('log')">Relatório</button><button data-v="ch" onclick="go('ch')">Chamados</button><button data-v="cfg" onclick="go('cfg')">Config</button></nav>
 <div id="msg" class="mu"></div><div id="app"></div>
-<p class="mu">Versão 4 · a visão roda no PC da mesa; receitas, histórico e backups ficam nele.</p>
+<p class="mu">Versão 8 · aplicativo instalável: a visão roda e tudo fica salvo NESTE aparelho (nada é enviado para fora).</p>
 </main>
 <div id="ov" hidden><div id="vw"><video id="vd" playsinline muted autoplay></video><canvas id="lv"></canvas></div>
 <div id="top"><span id="ttl"></span><button class="g" id="bv" onclick="toggleVoz()">🔊</button><button class="g" id="bs">⟲</button><button class="g" id="bx">✕</button></div>
 <div id="rfw" hidden><canvas id="rfc"></canvas></div><div id="oi"></div>
-<div id="ob"><label class="g">🖼<input type="file" accept="image/*" hidden id="gf"></label><button class="b" id="bc">Capturar</button></div></div>
-<script src="dev.js"></script><script src="ui.js"></script>
+<div id="ob"><label class="g">🖼<input type="file" accept="image/*" hidden id="gf"></label><button class="g" id="bd" hidden>Descartar</button><button class="b" id="bc">Capturar</button></div></div>
+<script src="dev.js"></script><script src="engine.js"></script><script src="local.js"></script><script src="ui.js"></script>
+<script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))</script>
 </body></html>

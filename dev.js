@@ -20,19 +20,21 @@ function sharpOf(c){const k=200/Math.max(c.width,c.height),t=cvNew(c.width*k,c.h
 function ovOpen(msg,btn,title){$("#ov").hidden=false;$("#oi").textContent=msg||"";$("#bc").textContent=btn||"Capturar";$("#gf").onchange=null;$("#rfw").hidden=true;$("#ttl").textContent=title||"";$("#bv").textContent=S.cfg.f.voz?"🔊":"🔇";$("#bs").onclick=()=>{facing=facing=="environment"?"user":"environment";camOn()}}
 function toggleVoz(){S.cfg.f.voz=S.cfg.f.voz?0:1;if(!S.cfg.f.voz)try{speechSynthesis.cancel()}catch(e){}const b=$("#bv");if(b)b.textContent=S.cfg.f.voz?"🔊":"🔇";sv();if(V_=="insp"&&$("#ov").hidden)R()}
 function ovClose(){lm=false;camOff();$("#ov").hidden=true;$("#lv").getContext("2d").clearRect(0,0,9999,9999)}
-function grab(){return new Promise(res=>{ovOpen("Enquadre e toque em Capturar (o app escolhe o quadro mais nítido).");camOn();
-$("#bc").onclick=async()=>{const c=await bestF();ovClose();res(c)};$("#bx").onclick=()=>{ovClose();res(null)};$("#gf").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const c=await load(f);ovClose();res(c)}})}
+function grab(){return new Promise(res=>{ovOpen("Enquadre e toque em Capturar (o app escolhe o quadro mais nítido).");camOn();const v=$("#vd");
+const arm=()=>{$("#bd").hidden=true;$("#bc").textContent="Capturar";$("#bc").onclick=async()=>{const c=await bestF();if(!c){ovClose();res(null);return}try{v.pause()}catch(e){}
+$("#oi").textContent="Usar esta foto ou descartar e refazer?";$("#bc").textContent="Usar esta foto";$("#bd").hidden=false;$("#bc").onclick=()=>{$("#bd").hidden=true;ovClose();res(c)};$("#bd").onclick=()=>{try{v.play()}catch(e){}$("#oi").textContent="Foto descartada. Enquadre e capture de novo.";arm()}}};arm();
+$("#bx").onclick=()=>{$("#bd").hidden=true;ovClose();res(null)};$("#gf").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const c=await load(f);$("#bd").hidden=true;ovClose();res(c)}})}
 /* ---------- voz ---------- */
 function speak(t,force){if(!(S.cfg.f.voz||force)||!t)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="pt-BR";u.rate=1;const v=speechSynthesis.getVoices().find(x=>/pt[-_]BR/i.test(x.lang));if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
 function beep(f,n=1){try{au=window.au||(window.au=new(window.AudioContext||window.webkitAudioContext)());au.resume();for(let i=0;i<n;i++){const o=au.createOscillator(),g=au.createGain();o.frequency.value=f;g.gain.value=.15;o.connect(g);g.connect(au.destination);o.start(au.currentTime+i*.2);o.stop(au.currentTime+i*.2+.12)}}catch(e){}}
 /* ---------- carregamento de scripts, face (face-api), QR ---------- */
 function loadS(u){return new Promise((res,rej)=>{if(document.querySelector('script[src="'+u+'"]')){res();return}const s=document.createElement("script");s.src=u;s.onload=res;s.onerror=()=>rej(new Error("falha ao carregar "+u));document.head.appendChild(s)})}
-const FA="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/",JSQ="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";
-async function faceInit(){await loadS(FA+"dist/face-api.js");if(!faceapi.nets.tinyFaceDetector.isLoaded){await faceapi.nets.tinyFaceDetector.loadFromUri(FA+"model");await faceapi.nets.faceLandmark68Net.loadFromUri(FA+"model");await faceapi.nets.faceRecognitionNet.loadFromUri(FA+"model")}}
+const FA="vendor/face/",JSQ="vendor/jsQR.js";
+async function faceInit(){await loadS(FA+"face-api.js");if(!faceapi.nets.tinyFaceDetector.isLoaded){await faceapi.nets.tinyFaceDetector.loadFromUri(FA+"model");await faceapi.nets.faceLandmark68Net.loadFromUri(FA+"model");await faceapi.nets.faceRecognitionNet.loadFromUri(FA+"model")}}
 async function faceDesc(){const r=await faceapi.detectSingleFace($("#vd"),new faceapi.TinyFaceDetectorOptions({inputSize:320})).withFaceLandmarks().withFaceDescriptor();return r?Array.from(r.descriptor):null}
 const fdist=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
 async function faceRun(msg,fn){const old=facing;facing="user";ovOpen(msg,"Cancelar");let stop=false;$("#bc").onclick=$("#bx").onclick=()=>{stop=true};
-try{$("#oi").textContent="Carregando reconhecimento facial (primeira vez, requer internet)…";await faceInit();$("#oi").textContent=msg;await camOn();let out=null;const t0=Date.now();
+try{$("#oi").textContent="Carregando reconhecimento facial …";await faceInit();$("#oi").textContent=msg;await camOn();let out=null;const t0=Date.now();
 while(!stop&&Date.now()-t0<25000&&out===null){const d=await faceDesc();if(d)out=await fn(d);await sleep(350)}ovClose();facing=old;return out}catch(e){ovClose();facing=old;throw e}}
 async function faceEnroll(){const L=[];return faceRun("Olhe para a câmera: cadastrando o rosto (3 capturas)…",async d=>{L.push(d);await sleep(500);return L.length>=3?L:null})}
 async function faceVerify(op){return faceRun("Olhe para a câmera para confirmar a identidade…",async d=>{return op.face.some(f=>fdist(f,d)<.5)?true:null})}
