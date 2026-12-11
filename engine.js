@@ -198,6 +198,7 @@ const KV = (() => {
     else if (c === "txi") { t = `Texto/caractere diferente da referência: coincidência da tinta = ${p(m.ov)} (mínimo ${p(ctx.accept)})`; a = "Conferir o texto, os dígitos e o sentido da peça"; v = `${n}: texto diferente da referência. Conferir os caracteres.` }
     else if (c === "fus_cor") { t = `Cor do fusível incompatível com a amperagem ${m.exp} A: esperado ${m.cor_exp}, encontrado ${m.cn[1]}`; a = "Trocar pelo fusível da amperagem correta"; v = `${n}: fusível com cor incompatível. Esperado ${m.cor_exp}, encontrado ${m.cn[1]}. Trocar pelo fusível correto.` }
     else if (c === "dif") { t = `Divergência em relação à referência fora das regiões definidas: ΔE médio = ${f2(m.sev, 1)} · área ${f2(100 * m.area, 1)}% da peça`; a = "Conferir a região destacada: componente trocado, ausente ou fora de posição"; v = "Diferença encontrada na região destacada. Conferir o componente." }
+    else if (c === "cor_mod") { t = `A cor encontrada é a do modelo “${m.outro}” (ΔE = ${f2(m.dq, 1)}) e não a do modelo esperado (ΔE = ${f2(m.dab, 1)})`; a = "Trocar pelo componente do modelo correto"; v = `${n}: componente de outro modelo (${m.outro}). Trocar pelo correto.` }
     else if (c === "ocr_div") { t = `Divergência de texto (OCR): esperado “${m.tx.exp}”, lido “${m.tx.lido}” · distância = ${m.tx.d} · confiança ${m.tx.conf}%`; a = "Conferir se a etiqueta ou identificação corresponde ao especificado"; v = `${n}: texto diferente. Esperado ${m.tx.exp}, lido ${m.tx.lido}.` }
     else if (c === "ocr_inc") { t = `Leitura inconclusiva: esperado “${m.tx.exp}”, lido “${m.tx.lido}” · distância = ${m.tx.d} · confiança ${m.tx.conf}%`; a = "Aproximar, estabilizar e repetir; persistindo, conferir visualmente"; v = `${n}: leitura do texto inconclusiva. Aproxime a câmera e repita.` }
     else if (c === "ocr_ileg") { t = `Texto ilegível: confiança ${m.tx.conf}% · lido “${m.tx.lido || "—"}” · possível desfoque, reflexo ou pouca luz`; a = "Melhorar iluminação e foco, evitar reflexo e enquadrar a etiqueta"; v = `${n}: texto ilegível. Melhore a iluminação, evite reflexo e enquadre a etiqueta.` }
@@ -237,6 +238,12 @@ const KV = (() => {
         if (dNO < dOK) s = "no"; else if (s === "ok" && dNO < dOK * 1.5) s = "na";
         if (lost && (colBad || s === "no")) { s = "no"; c = "abs" } else if (colBad) { s = "no"; c = "cor" } else if (s === "no") c = dNO < dOK ? "nok" : "dm"; else if (s === "na") c = "ink";
         R.s = s; R.cause = c; R.idx = Math.min(idx, R.chk.cor);
+      } else if (tp === "cor") {
+        const pick = (t, s_) => (o.ea === "media" ? s_.rgb : bodyColor(t)), cE = pick(tpl, sA), cT = pick(ali, sB), [dE, dLl] = dab(cE, cT), lim = +o.lim || 10, nE = cname(cE), nT = cname(cT);
+        Object.assign(R.m, { dab: dE, dL: dLl, cn: [nE, nT], lim, rgbE: cE.map(Math.round), rgbT: cT.map(Math.round) }); R.chk.cor = clamp(1 - dE / (lim * 1.5)); R.idx = R.chk.cor;
+        let s = (dE <= lim && dLl <= lim * 2.5) ? "ok" : (dE > lim * 1.5 || dLl > lim * 4) ? "no" : "na", c = s === "ok" ? "" : (s === "no" ? "cor" : "ink");
+        for (const q of (o.others || [])) { const [dq] = dab(q.rgb, cT); if (dq < dE && dq <= lim) { s = "no"; c = "cor_mod"; R.m.outro = q.n; R.m.dq = dq; break } }
+        R.s = s; R.cause = c;
       } else if (tp === "ocr") {
         const exp = o.tx || "", rots = opts.live ? [o.rot || 0] : [...new Set([o.rot || 0, 0, 90, 180, 270])];
         if (opts.noOcr || (opts.live && Object.values(out).some(z => z.s === "no"))) { R.cause = "ocr_skip"; R.s = "na"; return R }
@@ -338,7 +345,7 @@ const KV = (() => {
       const s = stats(P.m), bc = bodyColor(P.m), cn = cname(bc); let txt = "", conf = 0, rot = 0;
       try { let r = await readText(P.m, [0, 90, 270, 180], null, 1, [], o.lines); if (r.conf < 85) { const r2 = await readText(P.m, [r.ang], null, 3, [], o.lines); if (r2.conf > r.conf) r = r2 } txt = r.txt; conf = Math.round(r.conf); rot = r.ang } catch (e) { }
       if (o.tp === "fus" && !/\d/.test(txt) && COR_FUSE[cn]) { txt = COR_FUSE[cn]; conf = 60 }
-      return { text: txt.trim(), conf, rot, cor: cn, rgb: s.rgb.map(Math.round) };
+      return { text: txt.trim(), conf, rot, cor: cn, rgb: s.rgb.map(Math.round), pred: bc.map(Math.round) };
     } finally { P.m.delete() }
   }
 
