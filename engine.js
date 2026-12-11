@@ -282,11 +282,24 @@ const KV = (() => {
       cv.cvtColor(rf, la, cv.COLOR_RGB2Lab); cv.cvtColor(wt, lb, cv.COLOR_RGB2Lab); la.convertTo(fa, cv.CV_32FC3); lb.convertTo(fb, cv.CV_32FC3);
       cv.GaussianBlur(fa, fa, new cv.Size(0, 0), 2.2, 2.2); cv.GaussianBlur(fb, fb, new cv.Size(0, 0), 2.2, 2.2);
       const vm = new cv.Mat(); keep.push(vm); cv.erode(valid, vm, cv.Mat.ones(15, 15, cv.CV_8U), new cv.Point(-1, -1), 1, cv.BORDER_CONSTANT, cv.morphologyDefaultBorderValue());
-      const A = fa.data32F, B = fb.data32F, V = vm.data, n = rw * rh, med = (arr) => { arr.sort(); return arr[arr.length >> 1] }, off = [0, 0, 0]; let cnt = 0;
-      for (let i = 0; i < n; i++) if (V[i]) cnt++;
-      if (cnt > 500) for (let c = 0; c < 3; c++) { const x = [], y = []; for (let i = 0; i < n; i += 3) if (V[i]) { x.push(A[i * 3 + c]); y.push(B[i * 3 + c]) } off[c] = med(Float32Array.from(x)) - med(Float32Array.from(y)) }
+      const n = rw * rh, V = vm.data, K5 = cv.Mat.ones(1, 1, cv.CV_8U); keep.push(K5);
+      /* tolerância a pequenos desalinhamentos: envelope (mín/máx) da imagem de teste */
+      const bmx = new cv.Mat(), bmn = new cv.Mat(), sd = new cv.Mat(), mk = new cv.Mat(); keep.push(bmx, bmn, sd, mk);
+      cv.dilate(fb, bmx, K5); cv.erode(fb, bmn, K5);
+      const A = fa.data32F, B = fb.data32F, BX = bmx.data32F, BN = bmn.data32F;
+      /* remove variação lenta de luz (gradiente/vinheta): diferença média suavizada em escala grande */
+      sd.create(rh, rw, cv.CV_32FC3); mk.create(rh, rw, cv.CV_32FC1); const SD = sd.data32F, MK = mk.data32F;
+      for (let i = 0; i < n; i++) { const v = V[i] ? 1 : 0; MK[i] = v; for (let c = 0; c < 3; c++) SD[i * 3 + c] = v ? A[i * 3 + c] - B[i * 3 + c] : 0 }
+      const ga = new cv.Mat(rh, rw, cv.CV_32FC1), gb = new cv.Mat(rh, rw, cv.CV_32FC1); keep.push(ga, gb); { const a_ = ga.data32F, b_ = gb.data32F; for (let i = 0; i < n; i++) { a_[i] = V[i] ? A[i * 3] : 0; b_[i] = V[i] ? B[i * 3] : 0 } }
+      const sg = Math.max(12, Math.min(rw, rh) / 6), sc = Math.max(12, Math.min(rw, rh) / 3.5); cv.GaussianBlur(ga, ga, new cv.Size(0, 0), sg, sg); cv.GaussianBlur(gb, gb, new cv.Size(0, 0), sg, sg); const GA = ga.data32F, GB = gb.data32F;
+       cv.GaussianBlur(sd, sd, new cv.Size(0, 0), sc, sc); cv.GaussianBlur(mk, mk, new cv.Size(0, 0), sc, sc);
       const d = new cv.Mat(rh, rw, cv.CV_32FC1), D = d.data32F; keep.push(d);
-      for (let i = 0; i < n; i++) { if (!V[i]) { D[i] = 0; continue } const da = A[i * 3 + 1] - (B[i * 3 + 1] + off[1]), db = A[i * 3 + 2] - (B[i * 3 + 2] + off[2]), dl = .5 * (A[i * 3] - (B[i * 3] + off[0])); D[i] = Math.sqrt(da * da + db * db + dl * dl) }
+      for (let i = 0; i < n; i++) {
+        if (!V[i]) { D[i] = 0; continue }
+        const w = Math.max(.05, MK[i]), q = [0, 0, 0];
+        for (let c = 0; c < 3; c++) { let a = A[i * 3 + c], hi = BX[i * 3 + c], lo = BN[i * 3 + c]; if (c === 0) { const g = GA[i] / Math.max(1, GB[i]); hi *= g; lo *= g } else a -= SD[i * 3 + c] / w; q[c] = a > hi ? a - hi : (a < lo ? lo - a : 0) }
+        D[i] = Math.sqrt(q[1] * q[1] + q[2] * q[2] + (.5 * q[0]) * (.5 * q[0]))
+      }
       const de = new cv.Mat(); keep.push(de); cv.erode(d, de, cv.Mat.ones(5, 5, cv.CV_8U), new cv.Point(-1, -1), 1, cv.BORDER_CONSTANT, cv.morphologyDefaultBorderValue());
       const m = new cv.Mat(rh, rw, cv.CV_8UC1); keep.push(m); const DE = de.data32F, MD = m.data; for (let i = 0; i < n; i++) MD[i] = DE[i] > lim ? 1 : 0;
       const m2 = new cv.Mat(), m3 = new cv.Mat(); keep.push(m2, m3); cv.morphologyEx(m, m2, cv.MORPH_CLOSE, cv.Mat.ones(9, 9, cv.CV_8U), new cv.Point(-1, -1), 1, cv.BORDER_CONSTANT, cv.morphologyDefaultBorderValue()); cv.morphologyEx(m2, m3, cv.MORPH_OPEN, cv.Mat.ones(3, 3, cv.CV_8U), new cv.Point(-1, -1), 1, cv.BORDER_CONSTANT, cv.morphologyDefaultBorderValue());

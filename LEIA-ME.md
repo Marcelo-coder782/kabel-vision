@@ -23,3 +23,8 @@ Automático por inspeção (compara com a referência e corrige o claro/escuro) 
 
 ## Dados e saída 01/00
 Cada aparelho tem a sua base. Config → escolher pasta para gravar `<MESA>.txt` (01/00) e os registros por categoria (Chrome/Edge no PC e Android); exportar CSV em qualquer aparelho.
+
+## v8.4
+- Varredura de diferença corrigida: tolera variação de luz e pequeno deslocamento da peça (mesma foto não é mais reprovada).
+- Autoteste na receita (obrigatório antes da Qualidade validar): testa a referência com variações e ajusta a sensibilidade sozinho.
+- Exportar/Importar refeitos: escolher receitas por família, ver tamanho, salvar ou compartilhar; importação com pré-visualização.
